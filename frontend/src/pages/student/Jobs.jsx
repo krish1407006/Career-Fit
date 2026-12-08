@@ -38,7 +38,8 @@ export default function Jobs() {
   }, [page, filters])
 
   useEffect(() => {
-    load()
+    const timer = setTimeout(load, 300)
+    return () => clearTimeout(timer)
   }, [load])
 
   const setFilter = (key) => (e) => {

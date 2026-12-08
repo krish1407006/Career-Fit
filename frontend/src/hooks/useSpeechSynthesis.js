@@ -62,12 +62,11 @@ export function useSpeechSynthesis() {
           window.speechSynthesis.cancel()
           const utterance = new window.SpeechSynthesisUtterance(content)
           utterance.lang = 'en-US'
-           utterance.rate = 1.05
-           utterance.pitch = 3.00
+          utterance.rate = 1.05
+          utterance.pitch = 1.0
           if (voice) utterance.voice = voice
           let settled = false
           const finish = (spoke) => {
-            
             if (settled) return
             settled = true
             if (timer) clearTimeout(timer)

@@ -48,6 +48,7 @@ export default function QuizAttempt() {
       .then((res) => {
         if (cancelled) return
         setData(res)
+        if (res.answers) setAnswers(res.answers)
         if (typeof res.countdown_seconds === 'number') setTimeLeft(res.countdown_seconds)
       })
       .catch((e) => {

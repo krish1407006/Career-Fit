@@ -65,6 +65,10 @@ class QuizAttempt(models.Model):
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="quiz_attempts")
     quiz = models.ForeignKey(Quiz, on_delete=models.CASCADE, related_name="attempts")
     answers = models.JSONField(default=dict, blank=True)  # {question_id: chosen_index}
+    # The exact question ids this attempt was served. Pins scoring and review to
+    # what the student actually saw (e.g. a difficulty-filtered set), and lets a
+    # resumed attempt keep the same questions.
+    question_ids = models.JSONField(default=list, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.IN_PROGRESS)
     correct_count = models.PositiveIntegerField(default=0)
     incorrect_count = models.PositiveIntegerField(default=0)

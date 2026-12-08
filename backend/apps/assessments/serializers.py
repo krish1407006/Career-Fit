@@ -10,6 +10,9 @@ def build_review(attempt):
     """Per-question review for a stored attempt (safe: includes the answer key,
     so it is only surfaced AFTER the attempt is submitted)."""
     questions = list(attempt.quiz.questions.all())
+    if attempt.question_ids:
+        served = set(attempt.question_ids)
+        questions = [q for q in questions if q.id in served]
     answers = attempt.answers or {}
     rows = []
     for q in questions:

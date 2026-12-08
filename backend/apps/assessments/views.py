@@ -259,16 +259,34 @@ class QuizStartView(APIView):
         ).order_by("-started_at").first()
         if attempt is None:
             attempt = QuizAttempt.objects.create(student=request.user, quiz=quiz)
-        questions = quiz.questions.all()
-        if difficulty in (Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD):
-            questions = questions.filter(difficulty=difficulty)
-        if not questions.exists():
+
+        served_ids = attempt.question_ids or []
+        if served_ids:
+            # A resumed attempt keeps exactly the questions it was started with,
+            # so scoring and review match what the student was shown.
+            questions = quiz.questions.filter(id__in=served_ids)
+        else:
             questions = quiz.questions.all()
-        countdown = quiz.duration_minutes * 60 if quiz.duration_minutes else None
+            if difficulty in (Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD):
+                filtered = questions.filter(difficulty=difficulty)
+                if filtered.exists():
+                    questions = filtered
+            served_ids = list(questions.values_list("id", flat=True))
+            if served_ids:
+                attempt.question_ids = served_ids
+                attempt.save(update_fields=["question_ids"])
+
+        countdown = None
+        if quiz.duration_minutes:
+            allowed = quiz.duration_minutes * 60
+            elapsed = (timezone.now() - attempt.started_at).total_seconds()
+            countdown = max(0, int(round(allowed - elapsed)))
+
         return Response({
             "attempt_id": attempt.id,
             "quiz": QuizDetailSerializer(quiz).data,
             "questions": QuestionReadSerializer(questions, many=True).data,
+            "answers": attempt.answers or {},
             "countdown_seconds": countdown,
             "difficulty_filter": difficulty if difficulty in (Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD) else None,
         })
@@ -279,6 +297,9 @@ def _evaluate(attempt, raw_answers):
     """Backend scoring. Never trusts client-provided scores."""
     quiz = attempt.quiz
     questions = list(quiz.questions.all())
+    if attempt.question_ids:
+        served = set(attempt.question_ids)
+        questions = [q for q in questions if q.id in served]
     answers = {}
     correct = 0
     for q in questions:

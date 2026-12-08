@@ -26,6 +26,7 @@ from django.db.models.functions import Cast
 
 from apps.accounts.models import StudentProfile
 from apps.assessments.models import Quiz, QuizAttempt
+from apps.assessments.serializers import PASS_THRESHOLD
 from apps.interviews.models import InterviewSession
 from apps.jobs.matching import normalise, skill_gap
 from apps.jobs.models import Job, JobApplication
@@ -218,7 +219,7 @@ def quiz_performance(student):
         "average_score": int(average) if average is not None else None,
         "average_score_exact": _round(average),
         "highest_score": best,
-        "passed": submitted.filter(score_percent__gte=60).count(),
+        "passed": submitted.filter(score_percent__gte=PASS_THRESHOLD).count(),
         "by_category": by_category,
         "recent_attempts": recent,
     }
