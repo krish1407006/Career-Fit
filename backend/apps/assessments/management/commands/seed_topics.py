@@ -16,10 +16,10 @@ from django.core.management.base import BaseCommand
 
 from apps.assessments.management.commands import (
     seed_advanced_prep,
-    seed_demo,
     seed_interview_prep,
 )
 from apps.assessments.models import Question, Quiz
+from apps.jobs.management.commands import seed_demo
 
 TARGET = 30
 

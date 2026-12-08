@@ -381,6 +381,32 @@ class QuizAdminCRUDTests(QuizAPITestCase):
         keep.refresh_from_db()
         self.assertEqual(keep.text, "Updated Q")
 
+    def test_metadata_only_update_does_not_wipe_questions(self):
+        before = self.quiz.questions.count()
+
+        # Editing just the duration (no questions key at all) keeps them.
+        response = self.client.put(
+            f"/api/quizzes/admin/{self.quiz.id}/",
+            {"duration_minutes": 25},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.quiz.refresh_from_db()
+        self.assertEqual(self.quiz.duration_minutes, 25)
+        self.assertEqual(self.quiz.questions.count(), before)
+
+        # An empty questions list (e.g. a list serializer that omits them) must
+        # never delete the existing questions.
+        response = self.client.put(
+            f"/api/quizzes/admin/{self.quiz.id}/",
+            {"duration_minutes": 30, "questions": []},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.quiz.refresh_from_db()
+        self.assertEqual(self.quiz.duration_minutes, 30)
+        self.assertEqual(self.quiz.questions.count(), before)
+
     def test_admin_question_endpoints_create_update_delete(self):
         payload = {
             "quiz": self.quiz.id,

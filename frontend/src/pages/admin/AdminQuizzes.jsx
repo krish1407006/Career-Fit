@@ -3,6 +3,7 @@ import { apiError } from '../../api/client'
 import {
   createAdminQuiz,
   deleteAdminQuiz,
+  fetchAdminQuiz,
   fetchAdminQuizzes,
   updateAdminQuiz,
 } from '../../api/quizzes'
@@ -219,6 +220,19 @@ export default function AdminQuizzes() {
     }
   }
 
+  const openEditor = async (q) => {
+    setError('')
+    setBusy(true)
+    try {
+      const detail = await fetchAdminQuiz(q.id)
+      setEditor(detail)
+    } catch (e) {
+      setError(apiError(e, 'Could not load quiz'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const onDelete = async (q) => {
     if (!window.confirm(`Delete quiz "${q.title}" (including its questions and attempts)?`)) return
     setBusy(true)
@@ -277,7 +291,7 @@ export default function AdminQuizzes() {
                     </span>
                   </td>
                   <td>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setEditor(q)}>Edit</button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => openEditor(q)} disabled={busy}>Edit</button>
                     <button
                       className="btn btn-danger btn-sm"
                       onClick={() => onDelete(q)}

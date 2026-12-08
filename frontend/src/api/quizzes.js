@@ -26,6 +26,9 @@ export const fetchAttempt = (id) =>
 export const fetchAdminQuizzes = () =>
   client.get('/quizzes/admin/').then(({ data }) => data?.results ?? data)
 
+export const fetchAdminQuiz = (id) =>
+  client.get(`/quizzes/admin/${id}/`).then(({ data }) => data)
+
 export const createAdminQuiz = (payload) =>
   client.post('/quizzes/admin/', payload).then(({ data }) => data)
 

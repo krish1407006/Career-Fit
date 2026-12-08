@@ -128,14 +128,16 @@ class QuizAdminDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def _replace_questions(self, quiz, questions):
-        """Full-question-set replace: create/update by id, delete missing."""
+        """Full-question-set replace: create/update by id, delete missing.
 
-        incoming_ids = []
-        for q in questions:
-            qid = q.get("id")
-            if qid:
-                incoming_ids.append(int(qid))
-        quiz.questions.exclude(id__in=incoming_ids).delete()
+        Never delete existing questions when the payload carries no question ids
+        (e.g. an accidental empty list from a metadata-only save): doing so used
+        to wipe an entire quiz when an admin edited just the duration.
+        """
+
+        incoming_ids = [int(q["id"]) for q in questions if q.get("id")]
+        if incoming_ids:
+            quiz.questions.exclude(id__in=incoming_ids).delete()
 
         for q in questions:
             payload = {**q, "quiz": quiz.id}
