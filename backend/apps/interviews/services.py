@@ -114,7 +114,7 @@ def start_session(user, *, position, total_questions, job_id=None, mode=None,
     if not position:
         raise InterviewError("Target role is required.", code="position_required")
 
-    total_questions = max(1, min(10, int(total_questions or 5)))
+    total_questions = max(1, min(20, int(total_questions or 5)))
     mode = mode if mode in dict(InterviewSession.Mode.choices) else InterviewSession.Mode.TEXT
 
     existing = active_session(user)

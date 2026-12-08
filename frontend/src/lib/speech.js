@@ -117,6 +117,28 @@ export const speechSynthesisHasVoices = () => {
 }
 
 /**
+ * Unlock speech synthesis from inside a user gesture.
+ *
+ * Browsers can refuse to start an utterance that is created after an `await`
+ * (the click's transient activation is gone), which would leave the first
+ * interview question silent until the student presses "Repeat". Speaking a
+ * silent utterance synchronously in the click handler primes the engine so the
+ * real question, spoken after the start request resolves, is allowed.
+ */
+export const primeSpeechSynthesis = () => {
+  if (!speechSynthesisSupported()) return
+  try {
+    const synth = window.speechSynthesis
+    synth.resume?.()
+    const cue = new window.SpeechSynthesisUtterance(' ')
+    cue.volume = 0
+    synth.speak(cue)
+  } catch {
+    // A browser that cannot be primed simply speaks later (or stays silent).
+  }
+}
+
+/**
  * Pick the most suitable installed voice.
  *
  * Prefers an English voice and a natural "Google UK English Male"-style name so
@@ -129,7 +151,10 @@ export const pickVoice = (voices) => {
   const preferred = ['Google UK English Male', 'Google US English', 'Microsoft Aria Online (Natural)',
     'Microsoft Jenny Online (Natural)', 'Microsoft Guy Online (Natural)', 'Microsoft David',
     'Microsoft Mark', 'Alex', 'Daniel', 'Google UK English Female']
+  // Edge/Windows expose "Natural"/"Neural" voices that sound far closer to a
+  // person than the legacy system voices, so prefer them over everything else.
   return (
+    pool.find((v) => /natural|neural/i.test(v.name || '')) ||
     pool.find((v) => preferred.includes(v.name)) ||
     pool.find((v) => v.localService) ||
     pool[0]

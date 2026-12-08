@@ -257,6 +257,41 @@ def transcribe_answer(audio_bytes, mime_type):
 
 
 # ----------------------------------------------------------------------
+# Natural interviewer voice
+# ----------------------------------------------------------------------
+
+MAX_SPEECH_CHARS = 2000
+
+
+def synthesize_question(text):
+    """Turn the current question into natural speech for the interviewer.
+
+    Returns ``{"audio": <base64>, "mime": <mime type>, "voice": str}``. The audio
+    is base64 so it can travel in the existing JSON API; the client plays it and
+    only falls back to the browser voice if this raises.
+    """
+    content = _as_text(text, MAX_SPEECH_CHARS)
+    if not content:
+        raise ProviderUnavailable("No text to speak")
+    if not getattr(settings, "AI_TTS_ENABLED", True):
+        raise ProviderUnavailable("Speech synthesis is disabled")
+
+    try:
+        audio, mime = providers.synthesize(content, timeout=60)
+    except AiError as exc:
+        logger.warning(
+            "Interview speech synthesis failed (%s).", exc.__class__.__name__
+        )
+        raise
+
+    return {
+        "audio": audio,
+        "mime": mime or "audio/wav",
+        "voice": settings.AI_TTS_VOICE,
+    }
+
+
+# ----------------------------------------------------------------------
 # Candidate context (job, skills, resume analysis) -- no AI involved
 # ----------------------------------------------------------------------
 
@@ -631,6 +666,7 @@ __all__ = [
     "build_report",
     "evaluate_answer",
     "generate_question",
+    "synthesize_question",
     "transcribe_answer",
 ]
 

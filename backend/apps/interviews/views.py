@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsAdminRole, IsStudent
 from apps.ai.errors import AiError
-from apps.ai.interview_service import transcribe_answer
+from apps.ai.interview_service import synthesize_question, transcribe_answer
 from config.throttling import AiThrottle
 
 from . import services
@@ -233,6 +233,39 @@ class InterviewTranscribeView(APIView):
             {"text": result["text"], "source": result["source"]},
             status=status.HTTP_200_OK,
         )
+
+
+class InterviewTTSView(APIView):
+    """POST /api/interviews/tts/ - natural speech for the current question.
+
+    JSON body: ``{"text": "<question>"}``. Returns base64 audio plus its MIME
+    type. Browser speechSynthesis remains the fallback when this is unavailable.
+    """
+
+    permission_classes = [IsStudent]
+    throttle_classes = [AiThrottle]
+
+    MAX_TEXT_CHARS = 2000
+
+    def post(self, request):
+        text = str(request.data.get("text") or "").strip()
+        if not text:
+            return _error(
+                "There is no text to speak.",
+                "text_required",
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            result = synthesize_question(text[: self.MAX_TEXT_CHARS])
+        except AiError:
+            return _error(
+                "The natural voice is temporarily unavailable.",
+                "tts_unavailable",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        return Response(result, status=status.HTTP_200_OK)
 
 
 class InterviewCompleteView(APIView):

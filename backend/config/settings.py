@@ -226,6 +226,14 @@ AI_API_KEY = env("AI_API_KEY", "")
 AI_BASE_URL = env("AI_BASE_URL", "")            # OpenAI-compatible chat completion endpoint
 AI_MODEL = env("AI_MODEL", "gpt-4o-mini")
 
+# Natural-sounding interviewer voice. Gemini's TTS models produce WAV speech
+# that is far more human than the browser's speechSynthesis voices; the client
+# falls back to the browser voice if this is unavailable. Requires
+# AI_PROVIDER=gemini.
+AI_TTS_MODEL = env("AI_TTS_MODEL", "gemini-3.8-flash-lite-tts")
+AI_TTS_VOICE = env("AI_TTS_VOICE", "Kore")
+AI_TTS_ENABLED = env_bool("AI_TTS_ENABLED", True)
+
 # Alert loudly in development if AI is enabled but unconfigured so failures
 # are obvious instead of silent.
 AI_REQUIRED = env_bool("AI_REQUIRED", False)

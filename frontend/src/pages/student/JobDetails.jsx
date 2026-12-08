@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { apiError } from '../../api/client'
 import { applyToJob, fetchJob, fetchJobMatch } from '../../api/jobs'
 import JobResumeMatch from '../../components/resume/JobResumeMatch'
+import CompanyAvatar from '../../components/jobs/CompanyAvatar'
 import SkillChips from '../../components/jobs/SkillChips'
 import StatusBadge from '../../components/jobs/StatusBadge'
 import { useAuth } from '../../context/authState'
@@ -96,7 +97,6 @@ export default function JobDetails() {
   if (!job) return <div className="page"><div className="alert error">{error}</div></div>
 
   const meta = [
-    job.company_name,
     job.location,
     job.job_type?.replace('_', ' '),
     job.salary_range,
@@ -113,10 +113,14 @@ export default function JobDetails() {
     <div className="page">
       <Link className="back-link" to="/student/jobs">← Back to jobs</Link>
       {error && <div className="alert error">{error}</div>}
-      <div className="job-head">
-        <div>
-          <h1>{job.title}</h1>
-          <p className="muted">{meta}</p>
+      <div className="job-head job-head-detail">
+        <div className="job-detail-heading">
+          <CompanyAvatar name={job.company_name} size={56} />
+          <div>
+            <h1>{job.title}</h1>
+            <p className="job-company job-company-lg">{job.company_name}</p>
+            <p className="muted">{meta}</p>
+          </div>
         </div>
         <StatusBadge status={job.status} />
       </div>

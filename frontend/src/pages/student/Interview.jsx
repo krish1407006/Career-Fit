@@ -9,6 +9,7 @@ import {
   startInterview,
 } from '../../api/interviews'
 import {
+  primeSpeechSynthesis,
   speechSynthesisHasVoices,
   speechSynthesisSupported,
   UNSUPPORTED_MESSAGE,
@@ -36,7 +37,7 @@ const STATUS_BADGE = {
 export default function Interview() {
   const [position, setPosition] = useState('')
   const [job, setJob] = useState('')
-  const [total, setTotal] = useState(5)
+  const [total, setTotal] = useState(10)
   const [starting, setStarting] = useState(false)
   const [session, setSession] = useState(null)
   const [error, setError] = useState('')
@@ -59,6 +60,10 @@ export default function Interview() {
   }, [loadHistory])
 
   const onStart = async () => {
+    // Unlock speech synthesis while the click's user gesture is still active.
+    // The question is spoken after the start request resolves, when that
+    // activation is no longer available.
+    primeSpeechSynthesis()
     setError('')
     setStarting(true)
     try {
@@ -80,6 +85,7 @@ export default function Interview() {
   }
 
   const onResume = async () => {
+    primeSpeechSynthesis()
     setError('')
     setStarting(true)
     try {
@@ -242,15 +248,28 @@ export default function Interview() {
           />
         </label>
         <label>
-          Number of questions (1–10)
+          Number of questions (1–20)
           <input
             type="number"
             min={1}
-            max={10}
+            max={20}
             value={total}
             onChange={(e) => setTotal(e.target.value)}
           />
         </label>
+        <div className="voice-controls" role="group" aria-label="Quick question count">
+          {[5, 10, 15, 20].map((count) => (
+            <button
+              key={count}
+              type="button"
+              className={`btn ${Number(total) === count ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setTotal(count)}
+              aria-pressed={Number(total) === count}
+            >
+              {count} questions
+            </button>
+          ))}
+        </div>
         <label>
           Interview mode
           <select value={mode} onChange={(e) => setMode(e.target.value)}>

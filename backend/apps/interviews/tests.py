@@ -113,6 +113,16 @@ class StartInterviewTests(InterviewTestBase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_start_accepts_up_to_twenty_questions(self):
+        data = self.start(total_questions=20)
+        self.assertEqual(data["total_questions"], 20)
+
+    def test_start_rejects_more_than_twenty_questions(self):
+        response = self.client.post(
+            self.url, {"position": "QA", "total_questions": 21}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_second_simultaneous_session_is_rejected(self):
         """16. Multiple simultaneous interview sessions are handled safely."""
         self.start()
@@ -460,6 +470,51 @@ class TranscribeAnswerTests(InterviewTestBase):
             )
         self.assertIn(response.status_code, (401, 403))
         transcribe.assert_not_called()
+
+
+class SynthesizeSpeechTests(InterviewTestBase):
+    """Natural interviewer voice, with no network calls."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = "/api/interviews/tts/"
+
+    def test_question_is_synthesized(self):
+        with mock.patch(
+            "apps.interviews.views.synthesize_question",
+            return_value={"audio": "ZmFrZQ==", "mime": "audio/wav", "voice": "Kore"},
+        ) as synthesize:
+            response = self.client.post(
+                self.url, {"text": "Tell me about yourself."}, format="json"
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["audio"], "ZmFrZQ==")
+        self.assertEqual(response.data["mime"], "audio/wav")
+        synthesize.assert_called_once_with("Tell me about yourself.")
+
+    def test_empty_text_is_rejected(self):
+        response = self.client.post(self.url, {"text": "   "}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["code"], "text_required")
+
+    def test_provider_failure_returns_safe_message(self):
+        with mock.patch(
+            "apps.interviews.views.synthesize_question",
+            side_effect=ProviderUnavailable("secret provider detail"),
+        ):
+            response = self.client.post(
+                self.url, {"text": "Hello"}, format="json"
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data["code"], "tts_unavailable")
+        self.assertNotIn("secret provider detail", str(response.data))
+
+    def test_anonymous_user_cannot_synthesize(self):
+        client = APIClient()
+        with mock.patch("apps.interviews.views.synthesize_question") as synthesize:
+            response = client.post(self.url, {"text": "Hello"}, format="json")
+        self.assertIn(response.status_code, (401, 403))
+        synthesize.assert_not_called()
 
 
 class AiServiceTests(TestCase):

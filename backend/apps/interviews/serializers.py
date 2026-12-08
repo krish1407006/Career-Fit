@@ -93,7 +93,7 @@ class AdminInterviewSessionSerializer(serializers.ModelSerializer):
 
 class StartInterviewSerializer(serializers.Serializer):
     position = serializers.CharField(max_length=150, allow_blank=False)
-    total_questions = serializers.IntegerField(min_value=1, max_value=10, default=5)
+    total_questions = serializers.IntegerField(min_value=1, max_value=20, default=5)
     job = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     mode = serializers.ChoiceField(
         choices=InterviewSession.Mode.choices,

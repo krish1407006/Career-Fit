@@ -13,12 +13,57 @@ const JOB_TYPES = [
   ['contract', 'Contract'],
 ]
 
+function JobSkeleton() {
+  return (
+    <div className="card job-card skeleton-card" aria-hidden="true">
+      <div className="job-card-top">
+        <span className="skeleton skeleton-avatar" />
+        <div className="job-card-head">
+          <div className="job-card-titlewrap" style={{ width: '100%' }}>
+            <span className="skeleton skeleton-line" style={{ width: '55%', height: 16 }} />
+            <span className="skeleton skeleton-line" style={{ width: '35%', marginTop: 8 }} />
+          </div>
+        </div>
+      </div>
+      <div className="job-meta">
+        <span className="skeleton skeleton-pill" />
+        <span className="skeleton skeleton-pill" />
+        <span className="skeleton skeleton-pill" />
+      </div>
+      <span className="skeleton skeleton-line" style={{ width: '92%' }} />
+      <span className="skeleton skeleton-line" style={{ width: '70%' }} />
+    </div>
+  )
+}
+
+function EmptyState({ hasFilters, onClear }) {
+  return (
+    <div className="empty-state">
+      <svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor"
+        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-3.5-3.5" />
+      </svg>
+      <h3>{hasFilters ? 'No jobs match your filters' : 'No jobs posted yet'}</h3>
+      <p className="muted">
+        {hasFilters
+          ? 'Try a different role, location or job type.'
+          : 'Check back soon — new roles are added regularly.'}
+      </p>
+      {hasFilters && (
+        <button className="btn btn-ghost btn-sm" onClick={onClear}>Clear filters</button>
+      )}
+    </div>
+  )
+}
+
 export default function Jobs() {
   const [jobs, setJobs] = useState([])
   const [count, setCount] = useState(0)
   const [page, setPage] = useState(1)
   const [filters, setFilters] = useState({ q: '', job_type: '', location: '' })
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
   const [busyJob, setBusyJob] = useState(null)
 
   const load = useCallback(() => {
@@ -26,6 +71,7 @@ export default function Jobs() {
     Object.entries(filters).forEach(([k, v]) => {
       if (v) params[k] = v
     })
+    setLoading(true)
     fetchJobs(params)
       .then((data) => {
         const rows = Array.isArray(data) ? data : data.results ?? []
@@ -35,6 +81,7 @@ export default function Jobs() {
         setError('')
       })
       .catch((e) => setError(apiError(e, 'Could not load jobs')))
+      .finally(() => setLoading(false))
   }, [page, filters])
 
   useEffect(() => {
@@ -45,6 +92,13 @@ export default function Jobs() {
   const setFilter = (key) => (e) => {
     setPage(1)
     setFilters((f) => ({ ...f, [key]: e.target.value }))
+  }
+
+  const hasFilters = Boolean(filters.q || filters.job_type || filters.location)
+
+  const clearFilters = () => {
+    setPage(1)
+    setFilters({ q: '', job_type: '', location: '' })
   }
 
   const onApply = async (job) => {
@@ -61,15 +115,26 @@ export default function Jobs() {
   }
 
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE))
+  const firstShown = count === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
+  const lastShown = Math.min(page * PAGE_SIZE, count)
 
   return (
     <div className="page">
-      <h1>Recommended jobs</h1>
-      <p className="muted">
-        Ranked by how many of your skills match each posting. Open a job for the
-        full breakdown and eligibility.
-      </p>
+      <div className="page-head">
+        <div>
+          <h1>Recommended jobs</h1>
+          <p className="muted">
+            Ranked by how many of your skills match each posting. Open a job for the
+            full breakdown and eligibility.
+          </p>
+        </div>
+        {!loading && (
+          <span className="score-tag neutral">{count} live {count === 1 ? 'role' : 'roles'}</span>
+        )}
+      </div>
+
       {error && <div className="alert error">{error}</div>}
+
       <div className="filter-bar">
         <input
           className="search"
@@ -88,12 +153,31 @@ export default function Jobs() {
           onChange={setFilter('location')}
         />
       </div>
-      <div className="job-list">
-        {jobs.map((j) => (
-          <JobCard key={j.id} job={j} busy={busyJob === j.id} onApply={onApply} />
-        ))}
-        {!jobs.length && <p className="muted">No jobs match your search.</p>}
-      </div>
+
+      {loading && !jobs.length ? (
+        <div className="job-list">
+          {Array.from({ length: PAGE_SIZE }).map((_, i) => <JobSkeleton key={i} />)}
+        </div>
+      ) : jobs.length ? (
+        <>
+          <div className="results-bar">
+            <span className="results-count">
+              {count > PAGE_SIZE
+                ? `Showing ${firstShown}–${lastShown} of ${count}`
+                : `${count} ${count === 1 ? 'role' : 'roles'}`}
+            </span>
+            <span className="results-sort">Sorted by <strong>best match</strong></span>
+          </div>
+          <div className="job-list">
+            {jobs.map((j) => (
+              <JobCard key={j.id} job={j} busy={busyJob === j.id} onApply={onApply} />
+            ))}
+          </div>
+        </>
+      ) : (
+        <EmptyState hasFilters={hasFilters} onClear={clearFilters} />
+      )}
+
       {pages > 1 && (
         <div className="pagination">
           <button

@@ -77,6 +77,19 @@ class _Client:
             raise ProviderUnavailable("Audio transcription requires AI_PROVIDER=gemini")
         return self._gemini_transcribe(audio_bytes, mime_type, prompt, timeout=timeout)
 
+    def synthesize_speech(self, text, *, timeout=60.0):
+        """Turn text into natural speech -> ``(base64_audio, mime_type)``.
+
+        Uses the dedicated Gemini TTS model (not the chat model) so the mock
+        interviewer sounds human. Only Gemini is supported; callers fall back to
+        the browser's speechSynthesis when this raises.
+        """
+        if not self.provider or not self.key:
+            raise ProviderUnavailable("AI_PROVIDER / AI_API_KEY not configured")
+        if self.provider != "gemini":
+            raise ProviderUnavailable("Speech synthesis requires AI_PROVIDER=gemini")
+        return self._gemini_speech(text, timeout=timeout)
+
 
     # ------------------------------------------------------------------
     def _openai_chat(self, messages, *, json_mode, temperature, timeout):
@@ -181,6 +194,48 @@ class _Client:
             raise ProviderUnavailable("Gemini returned no transcription")
         return text.strip()
 
+    def _gemini_speech(self, text, *, timeout):
+        """Speak ``text`` with a Gemini TTS model -> ``(base64, mime)``."""
+        model = settings.AI_TTS_MODEL
+        voice = settings.AI_TTS_VOICE or "Kore"
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
+            ":generateContent"
+        )
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": text}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": voice}
+                    }
+                },
+            },
+        }
+        resp = _post(
+            url,
+            json=payload,
+            headers={"x-goog-api-key": self.key},
+            timeout=timeout,
+        )
+        try:
+            body = resp.json()
+            parts = body["candidates"][0]["content"]["parts"]
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise ProviderUnavailable("Gemini returned no speech")
+        for part in parts:
+            inline = part.get("inlineData") or part.get("inline_data") or {}
+            data = inline.get("data")
+            if data:
+                mime = (
+                    inline.get("mimeType")
+                    or inline.get("mime_type")
+                    or "audio/wav"
+                )
+                return data, mime
+        raise ProviderUnavailable("Gemini returned no speech")
+
 
 def _client():
     """Build a client from the current settings (never cached)."""
@@ -195,6 +250,10 @@ def transcribe(audio_bytes, mime_type, prompt, *, timeout=120.0):
     return _client().transcribe_audio(
         audio_bytes, mime_type, prompt, timeout=timeout
     )
+
+
+def synthesize(text, *, timeout=60.0):
+    return _client().synthesize_speech(text, timeout=timeout)
 
 
 def chat_json(messages, *, temperature=0.4, timeout=60.0):

@@ -4,8 +4,8 @@ import { transcribeInterviewAudio } from '../../api/interviews'
 import { useAudioInputs } from '../../hooks/useAudioInputs'
 import { useAudioLevel } from '../../hooks/useAudioLevel'
 import { useAudioRecorder } from '../../hooks/useAudioRecorder'
+import { useInterviewVoice } from '../../hooks/useInterviewVoice'
 import { useSpeechRecognition } from '../../hooks/useSpeechRecognition'
-import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis'
 import {
   isUsableTranscript,
   makeClientToken,
@@ -67,7 +67,10 @@ export default function VoiceInterviewPanel({ session, onAnswered, onCompleted, 
   const [feedback, setFeedback] = useState(null)
   const [feedbackQuestion, setFeedbackQuestion] = useState('')
   const tokenRef = useRef('')
-  const spokenIdsRef = useRef(new Set())
+  // The question this panel is currently responsible for announcing. It is
+  // cleared by the announce effect's cleanup, so StrictMode's mount-unmount-
+  // mount cycle speaks the question again instead of leaving it cancelled.
+  const spokenQuestionRef = useRef('')
   const speakSeqRef = useRef(0)
 
   const [inputId, setInputId] = useState(() => {
@@ -78,7 +81,7 @@ export default function VoiceInterviewPanel({ session, onAnswered, onCompleted, 
     }
   })
 
-  const tts = useSpeechSynthesis()
+  const tts = useInterviewVoice()
   const stt = useSpeechRecognition({
     onFinal: (text) => {
       setTranscript(text)
@@ -125,17 +128,18 @@ export default function VoiceInterviewPanel({ session, onAnswered, onCompleted, 
     if (!microphones.some((device) => device.deviceId === inputId)) setInputId('')
   }, [inputId, microphones])
 
-  // Announce the current question, but only once per question.
+  // Announce the current question, once per question. The cleanup belongs to
+  // this effect (not a separate unmount effect): React runs setup -> cleanup ->
+  // setup on StrictMode, and clearing the ref lets the second setup speak the
+  // question instead of a stale cleanup cancelling it for good.
   useEffect(() => {
     if (!question) {
       // Nothing to read out: do not leave the student staring at "AI is speaking".
       setStage((current) => (current === 'ai_speaking' ? 'awaiting_answer' : current))
       return undefined
     }
-    if (spokenIdsRef.current.has(question)) return
-    spokenIdsRef.current.add(question)
-    // StrictMode runs this effect twice on mount. The second run returns above,
-    // so the first promise must still be allowed to hand the turn over.
+    if (spokenQuestionRef.current === question) return undefined
+    spokenQuestionRef.current = question
     const seq = ++speakSeqRef.current
     setStage('ai_speaking')
     tts.speak(question).then((spoke) => {
@@ -143,15 +147,16 @@ export default function VoiceInterviewPanel({ session, onAnswered, onCompleted, 
       setSpokeCurrent(Boolean(spoke))
       setStage((current) => (current === 'ai_speaking' ? 'awaiting_answer' : current))
     })
+    return () => {
+      if (spokenQuestionRef.current !== question) return
+      spokenQuestionRef.current = ''
+      speakSeqRef.current += 1
+      cancelTts()
+    }
     // tts.speak identity changes when mute/voice changes; re-running on it would
     // restart the question, so it is intentionally not a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [question])
-
-  // Stop speaking when the panel goes away. Depends on the stable `cancel`
-  // callback, never on the `tts` object, which would otherwise fire this
-  // cleanup after every render and cancel the question mid-sentence.
-  useEffect(() => () => cancelTts(), [cancelTts])
+  }, [question, cancelTts])
 
   // A new question arrives: reset the answer surface.
   useEffect(() => {
@@ -291,9 +296,11 @@ export default function VoiceInterviewPanel({ session, onAnswered, onCompleted, 
 
   const onRepeat = useCallback(() => {
     if (!question) return
-    spokenIdsRef.current.delete(question)
+    spokenQuestionRef.current = question
+    const seq = ++speakSeqRef.current
     setStage('ai_speaking')
     tts.speak(question).then((spoke) => {
+      if (seq !== speakSeqRef.current) return
       setSpokeCurrent(Boolean(spoke))
       setStage('awaiting_answer')
     })
@@ -354,6 +361,9 @@ export default function VoiceInterviewPanel({ session, onAnswered, onCompleted, 
             {tts.muted ? '🔇 Speaker muted' : '🔊 Speaker on'}
           </button>
           {!ttsAvailable && <span className="muted small">Speech synthesis unavailable</span>}
+          {ttsAvailable && tts.natural && !tts.muted && (
+            <span className="muted small">Natural AI voice</span>
+          )}
         </div>
       </div>
 
