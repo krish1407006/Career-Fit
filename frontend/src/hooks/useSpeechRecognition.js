@@ -12,9 +12,11 @@ import {
  * Browser speech recognition (speech -> text) for the voice interview.
  *
  * Recording only ever starts from an explicit user action: `start()` is called
- * from the microphone button, never automatically. `continuous` is false so a
- * single answer ends on its own, and partial results are surfaced as a live
- * preview while the final result is what gets submitted.
+ * from the microphone button, never automatically. Recognition runs
+ * continuously so a long answer is not cut off at the first pause, while
+ * partial results are surfaced as a live preview and the final result is what
+ * gets submitted. The recogniser can still end on its own (silence timeout,
+ * network error); in that case `onend` promotes whatever was heard.
  *
  * The hook degrades safely: an unsupported browser, a denied permission or a
  * network error all resolve to a message plus `supported: false`, and the
@@ -82,12 +84,29 @@ export function useSpeechRecognition({ onFinal } = {}) {
 
   const stop = useCallback(() => {
     const recognition = recognitionRef.current
-    if (recognition) {
-      try {
-        recognition.stop()
-      } catch {
-        // Already stopped.
-      }
+    if (!recognition) return
+    // Detach first: a late `onend` from this session must not reset the state
+    // of a newer recording that has already started.
+    recognition.onresult = null
+    recognition.onerror = null
+    recognition.onend = null
+    recognitionRef.current = null
+    // Ending is deliberate, so promote whatever was heard right now instead of
+    // waiting for the recogniser's own `onend` (which can lag by seconds).
+    const finalText = mergeSpokenTranscript(finalRef.current, interimRef.current)
+    finalRef.current = ''
+    interimRef.current = ''
+    listeningRef.current = false
+    setListening(false)
+    setInterim('')
+    if (finalText) {
+      setTranscript(finalText)
+      onFinalRef.current?.(finalText)
+    }
+    try {
+      recognition.stop()
+    } catch {
+      // Already stopped.
     }
   }, [])
 

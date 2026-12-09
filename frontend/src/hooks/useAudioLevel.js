@@ -43,6 +43,10 @@ export function useAudioLevel({ onSpeakingChange, deviceId = '' } = {}) {
   const speakingRef = useRef(false)
   const silentRef = useRef(false)
   const lastSoundAtRef = useRef(0)
+  // Bumped on teardown and on every new `start`, so a `getUserMedia` that
+  // resolves after the component unmounted (or after a newer start) can tell
+  // it is stale and release its stream instead of leaking the microphone.
+  const startGenRef = useRef(0)
   const onSpeakingChangeRef = useRef(onSpeakingChange)
 
   useEffect(() => {
@@ -50,6 +54,7 @@ export function useAudioLevel({ onSpeakingChange, deviceId = '' } = {}) {
   }, [onSpeakingChange])
 
   const teardown = useCallback(() => {
+    startGenRef.current += 1
     if (frameRef.current) {
       cancelAnimationFrame(frameRef.current)
       frameRef.current = null
@@ -86,6 +91,11 @@ export function useAudioLevel({ onSpeakingChange, deviceId = '' } = {}) {
   const start = useCallback(async () => {
     if (!supported) return null
     if (streamRef.current) return streamRef.current
+    const gen = ++startGenRef.current
+    const stale = () => startGenRef.current !== gen
+    const discard = (stream) => {
+      stream?.getTracks?.().forEach((track) => track.stop())
+    }
     setError('')
     try {
       const constraints = deviceId
@@ -107,6 +117,12 @@ export function useAudioLevel({ onSpeakingChange, deviceId = '' } = {}) {
           throw err
         }
       }
+      // The panel was torn down (or restarted) while the permission prompt was
+      // open: stop the new stream instead of leaving the microphone hot.
+      if (stale()) {
+        discard(stream)
+        return null
+      }
       streamRef.current = stream
       const track = stream.getAudioTracks?.()[0]
       setDeviceLabel(track?.label || '')
@@ -119,6 +135,17 @@ export function useAudioLevel({ onSpeakingChange, deviceId = '' } = {}) {
       contextRef.current = context
       // Autoplay policies can hand back a suspended context on some browsers.
       if (context.state === 'suspended') await context.resume()
+      if (stale()) {
+        discard(stream)
+        streamRef.current = null
+        try {
+          if (context.state !== 'closed') context.close()
+        } catch {
+          // Already closed.
+        }
+        contextRef.current = null
+        return null
+      }
 
       const source = context.createMediaStreamSource(stream)
       const analyser = context.createAnalyser()

@@ -229,8 +229,9 @@ AI_MODEL = env("AI_MODEL", "gpt-4o-mini")
 # Natural-sounding interviewer voice. Gemini's TTS models produce WAV speech
 # that is far more human than the browser's speechSynthesis voices; the client
 # falls back to the browser voice if this is unavailable. Requires
-# AI_PROVIDER=gemini.
-AI_TTS_MODEL = env("AI_TTS_MODEL", "gemini-3.8-flash-lite-tts")
+# AI_PROVIDER=gemini. Some TTS models are quota-limited on the free tier, so the
+# provider also falls back to gemini-3.8-flash-tts when this one is rejected.
+AI_TTS_MODEL = env("AI_TTS_MODEL", "gemini-3.8-flash-tts")
 AI_TTS_VOICE = env("AI_TTS_VOICE", "Kore")
 AI_TTS_ENABLED = env_bool("AI_TTS_ENABLED", True)
 

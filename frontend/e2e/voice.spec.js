@@ -93,13 +93,31 @@ const installFakeSTT = (page, mode) =>
     { mode },
   )
 
-/** Headless Chrome installs no voice, so never wait on the TTS watchdog. */
-const installInstantTTS = (page) =>
-  page.addInitScript(() => {
+/**
+ * Make the interviewer's voice instant and offline.
+ *
+ * The natural voice is a real Gemini TTS call, which is slow and costs quota.
+ * These tests are about the speech-to-text and turn-taking flow, so report the
+ * server voice as unavailable and stub the browser `speechSynthesis` to finish
+ * immediately. The Gemini TTS path itself is covered by the backend tests.
+ */
+const installInstantTTS = async (page) => {
+  await page.route('**/api/interviews/tts/', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        detail: 'The natural voice is temporarily unavailable.',
+        code: 'tts_unavailable',
+      }),
+    }),
+  )
+  await page.addInitScript(() => {
     const synth = window.speechSynthesis
     if (!synth) return
     synth.speak = (utterance) => setTimeout(() => utterance.onend?.(), 0)
   })
+}
 
 /** Count microphone streams opened and tracks stopped, to catch a leaked mic. */
 const installMediaCounters = (page) =>
@@ -166,7 +184,7 @@ const startInterview = async (page, { role = 'Python Developer' } = {}) => {
 
 const mic = (page) => page.locator('.mic-btn')
 const stage = (page) => page.locator('.voice-stage')
-const header = (page) => page.locator('.voice-interview .page-head .muted')
+const header = (page) => page.locator('.voice-interview > .page-head .muted')
 
 /** Asserts the panel advanced to the next question after a successful answer. */
 const expectNextQuestion = async (page) => {
@@ -417,21 +435,21 @@ test('voice: a stale recogniser end cannot kill the next recording', async ({ pa
   await installFakeSTT(page, 'manual')
   await startInterview(page)
 
-  // Stop, then stop again while the first session is still winding down, so its
-  // late `onend` lands after a fresh recording has already begun.
+  // Start, then stop. The stop must hand the turn back right away instead of
+  // waiting for the recogniser's slow `onend` (3s in 'manual' mode).
+  await mic(page).click()
+  await expect(stage(page)).toHaveClass(/stage-listening/)
   await mic(page).click()
   await expect(stage(page)).not.toHaveClass(/stage-listening/)
-  await page.waitForTimeout(2_500)
-  await expect(mic(page)).toHaveText(/Stop recording/)
-  await mic(page).click()
+  await expect(mic(page)).toHaveText(/Start speaking/)
 
-  await expect(mic(page)).toHaveText(/Start speaking/, { timeout: 5_000 })
+  // Start a fresh recording before that first session finally winds down.
   await mic(page).click()
   await expect(stage(page)).toHaveClass(/stage-listening/)
   await expect(mic(page)).toHaveText(/Stop recording/)
 
   // The abandoned recogniser's `onend` fires here and must be ignored.
-  await page.waitForTimeout(3_000)
+  await page.waitForTimeout(3_200)
   const state = await stageState(page)
   expect(state.stopLabel).toBe(true)
   expect(state.listening).toBe(true)

@@ -13,13 +13,68 @@ may catch it and fall back to deterministic offline logic.
 """
 
 import base64
+import io
 import json
+import wave
 
 import httpx
 
 from django.conf import settings
 
 from .errors import AiParseError, ProviderUnavailable
+
+# Dedicated Gemini TTS models, in fallback order. Some are only available on a
+# paid tier or have a tiny free quota, so the configured model is tried first
+# and these are used if it fails.
+_TTS_FALLBACK_MODELS = ("gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts")
+
+
+def _pcm_params(mime):
+    """Sample rate and channel count from a Gemini PCM mime type."""
+    rate = 24000
+    channels = 1
+    for chunk in str(mime or "").lower().replace(" ", "").split(";"):
+        if chunk.startswith("rate="):
+            try:
+                rate = int(chunk.split("=", 1)[1])
+            except ValueError:
+                pass
+        elif chunk.startswith("channels="):
+            try:
+                channels = int(chunk.split("=", 1)[1])
+            except ValueError:
+                pass
+    return rate, channels
+
+
+def _is_raw_pcm(mime):
+    low = str(mime or "").lower()
+    return "l16" in low or "pcm" in low
+
+
+def _normalise_speech(audio_b64, mime):
+    """Return browser-playable audio.
+
+    Gemini returns WAV from some TTS models but raw 16-bit PCM from others
+    (e.g. ``audio/L16;codec=pcm;rate=24000``). A browser cannot play a bare PCM
+    data URL, so wrap it in a WAV container; leave anything else untouched.
+    """
+    if not _is_raw_pcm(mime):
+        return audio_b64, mime or "audio/wav"
+    try:
+        raw = base64.b64decode(audio_b64)
+    except (TypeError, ValueError):
+        return audio_b64, mime or "audio/wav"
+    if raw[:4] == b"RIFF":
+        return audio_b64, "audio/wav"
+    rate, channels = _pcm_params(mime)
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(channels)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(raw)
+    return base64.b64encode(buffer.getvalue()).decode("ascii"), "audio/wav"
 
 
 def _post(url, **kwargs):
@@ -195,9 +250,33 @@ class _Client:
         return text.strip()
 
     def _gemini_speech(self, text, *, timeout):
-        """Speak ``text`` with a Gemini TTS model -> ``(base64, mime)``."""
-        model = settings.AI_TTS_MODEL
+        """Speak ``text`` with a Gemini TTS model -> ``(base64, mime)``.
+
+        Gemini TTS models are not interchangeable: some are unavailable on the
+        free tier (HTTP 429) and some return raw PCM instead of WAV. Try the
+        configured model first, then known-good fallbacks, and hand back audio
+        the browser can actually play.
+        """
         voice = settings.AI_TTS_VOICE or "Kore"
+        candidates = []
+        for model in (settings.AI_TTS_MODEL, *_TTS_FALLBACK_MODELS):
+            if model and model not in candidates:
+                candidates.append(model)
+
+        last_error = None
+        for model in candidates:
+            try:
+                audio, mime = self._gemini_tts_call(model, voice, text, timeout=timeout)
+            except ProviderUnavailable as exc:
+                # A rejected key fails every model, so do not hammer the API.
+                if "API key" in str(exc):
+                    raise
+                last_error = exc
+                continue
+            return _normalise_speech(audio, mime)
+        raise last_error or ProviderUnavailable("Gemini returned no speech")
+
+    def _gemini_tts_call(self, model, voice, text, *, timeout):
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
             ":generateContent"

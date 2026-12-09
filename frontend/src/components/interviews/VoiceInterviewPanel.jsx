@@ -121,6 +121,16 @@ export default function VoiceInterviewPanel({ session, onAnswered, onCompleted, 
   const ttsAvailable = tts.supported
   const voiceBlocker = voiceAvailable ? null : stt.blocker
 
+  // The recogniser can end on its own: a silence timeout, a blocked microphone,
+  // or a network error. When that happens the pill must hand the turn back and
+  // the microphone must be released, otherwise the stage stays stuck on
+  // "Listening" while the button already says "Start speaking".
+  useEffect(() => {
+    if (serverVoice || stt.listening) return
+    setStage((current) => (current === 'listening' ? 'awaiting_answer' : current))
+    stopMeter()
+  }, [serverVoice, stt.listening, stopMeter])
+
   // A saved device can disappear (headset unplugged); fall back to the system
   // default instead of failing every getUserMedia call with an exact-device id.
   useEffect(() => {
